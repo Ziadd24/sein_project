@@ -6,21 +6,18 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const orderId = searchParams.get('id');
-    const all = searchParams.get('all'); // For admin
-    
-    // Get single order
+    const all = searchParams.get('all');
+
     if (orderId) {
       const order = await db.order.findFirst({
         where: { id: orderId },
-        include: {
-          items: true,
-        },
+        include: { items: true },
       });
-      
+
       if (!order) {
         return NextResponse.json({ error: 'Order not found' }, { status: 404 });
       }
-      
+
       return NextResponse.json({
         ...order,
         items: order.items.map((item) => ({
@@ -29,16 +26,13 @@ export async function GET(request: NextRequest) {
         })),
       });
     }
-    
-    // Get all orders (admin)
+
     if (all === 'true') {
       const orders = await db.order.findMany({
-        include: {
-          items: true,
-        },
+        include: { items: true },
         orderBy: { createdAt: 'desc' },
       });
-      
+
       return NextResponse.json(
         orders.map((order) => ({
           ...order,
@@ -49,7 +43,7 @@ export async function GET(request: NextRequest) {
         }))
       );
     }
-    
+
     return NextResponse.json([]);
   } catch (error) {
     console.error('Error fetching orders:', error);
@@ -61,16 +55,14 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { items, shippingInfo, paymentMethod, subtotal, shipping, tax, total, guestId } = body;
-    
+    const { items, shippingInfo, paymentMethod, subtotal, shipping, tax, total } = body;
+
     if (!items || items.length === 0) {
       return NextResponse.json({ error: 'Cart is empty' }, { status: 400 });
     }
-    
-    // For guest orders, we create without userId
+
     const order = await db.order.create({
       data: {
-        userId: 'guest-' + (guestId || Date.now()),
         status: 'PENDING',
         total: total || subtotal,
         subtotal: subtotal || total,
@@ -86,8 +78,16 @@ export async function POST(request: NextRequest) {
         shippingCountry: shippingInfo?.country,
         paymentMethod: paymentMethod || 'pending',
         items: {
-          create: items.map((item: { productId: string | null; name: string; image: string; quantity: number; price: number; selectedSize: string; selectedColor: { name: string; hex: string } }) => ({
-            productId: item.productId,
+          create: items.map((item: {
+            productId: string | null;
+            name: string;
+            image: string;
+            quantity: number;
+            price: number;
+            selectedSize: string;
+            selectedColor: { name: string; hex: string };
+          }) => ({
+            productId: item.productId || null,
             productName: item.name,
             productImage: item.image,
             quantity: item.quantity,
@@ -99,7 +99,7 @@ export async function POST(request: NextRequest) {
       },
       include: { items: true },
     });
-    
+
     return NextResponse.json({
       success: true,
       orderId: order.id,
@@ -122,22 +122,22 @@ export async function PUT(request: NextRequest) {
   try {
     const body = await request.json();
     const { id, status, paymentId, paidAt } = body;
-    
+
     if (!id) {
       return NextResponse.json({ error: 'Order ID is required' }, { status: 400 });
     }
-    
+
     const updateData: Record<string, unknown> = {};
     if (status) updateData.status = status;
     if (paymentId) updateData.paymentId = paymentId;
     if (paidAt) updateData.paidAt = new Date(paidAt);
-    
+
     const order = await db.order.update({
       where: { id },
       data: updateData,
       include: { items: true },
     });
-    
+
     return NextResponse.json({
       ...order,
       items: order.items.map((item) => ({
